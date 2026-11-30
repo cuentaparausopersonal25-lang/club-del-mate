@@ -17,6 +17,9 @@ if database_url.startswith("postgres://"):
 app.config["SQLALCHEMY_DATABASE_URI"] = database_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "true").lower() == "true"
 
 db = SQLAlchemy(app)
 login_manager = LoginManager(app)
@@ -130,7 +133,10 @@ def login():
         if user and user.check_password(password):
             login_user(user, remember=bool(request.form.get("remember")))
             flash("¡Qué bueno verte de nuevo!", "success")
-            return redirect(request.args.get("next") or url_for("inicio"))
+            next_url = request.args.get("next", "")
+            if next_url.startswith("/") and not next_url.startswith("//"):
+                return redirect(next_url)
+            return redirect(url_for("inicio"))
         flash("Usuario/correo o contraseña incorrectos.", "error")
     return render_template("auth.html", mode="login")
 
@@ -261,6 +267,13 @@ def not_found(error):
 
 with app.app_context():
     db.create_all()
+    # Promote an existing account when its email matches the private ADMIN_EMAIL setting.
+    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    if admin_email:
+        admin_user = User.query.filter_by(email=admin_email).first()
+        if admin_user and admin_user.role != "admin":
+            admin_user.role = "admin"
+            db.session.commit()
 
 if __name__ == "__main__":
     app.run(debug=True)
