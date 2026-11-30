@@ -1,4 +1,5 @@
 import os
+import secrets
 from datetime import datetime, date
 from functools import wraps
 
@@ -112,8 +113,7 @@ def registro():
         elif User.query.filter(or_(User.username.ilike(username), User.email == email)).first():
             flash("Ese usuario o correo ya está registrado.", "error")
         else:
-            admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
-            user = User(username=username, email=email, role="admin" if admin_email and email == admin_email else "member")
+            user = User(username=username, email=email, role="member")
             user.set_password(password)
             db.session.add(user)
             db.session.commit()
@@ -139,6 +139,23 @@ def login():
             return redirect(url_for("inicio"))
         flash("Usuario/correo o contraseña incorrectos.", "error")
     return render_template("auth.html", mode="login")
+
+@app.route("/admin/activar", methods=["GET", "POST"])
+@login_required
+def activar_admin():
+    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    setup_token = os.environ.get("ADMIN_SETUP_TOKEN", "")
+    if not admin_email or not setup_token or current_user.email != admin_email:
+        abort(403)
+    if request.method == "POST":
+        supplied = request.form.get("setup_token", "")
+        if secrets.compare_digest(supplied, setup_token):
+            current_user.role = "admin"
+            db.session.commit()
+            flash("¡Cuenta administradora activada!", "success")
+            return redirect(url_for("admin"))
+        flash("La clave de activación no es correcta.", "error")
+    return render_template("admin_setup.html")
 
 @app.route("/salir", methods=["POST"])
 @login_required
@@ -267,13 +284,6 @@ def not_found(error):
 
 with app.app_context():
     db.create_all()
-    # Promote an existing account when its email matches the private ADMIN_EMAIL setting.
-    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
-    if admin_email:
-        admin_user = User.query.filter_by(email=admin_email).first()
-        if admin_user and admin_user.role != "admin":
-            admin_user.role = "admin"
-            db.session.commit()
 
 if __name__ == "__main__":
     app.run(debug=True)
