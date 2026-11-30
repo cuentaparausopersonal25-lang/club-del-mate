@@ -54,14 +54,17 @@ gunicorn app:app
 Variables de entorno recomendadas:
 - `SECRET_KEY`: clave aleatoria larga y privada. No usar el valor de desarrollo.
 - `DATABASE_URL`: URL interna de una base PostgreSQL de Render. Es importante para conservar cuentas y publicaciones entre despliegues.
-- `ADMIN_EMAIL`: correo exacto de la cuenta que debe tener rol administrador.
+- `ADMIN_EMAIL`: correo exacto de la cuenta que será administradora.
+- `ADMIN_SETUP_TOKEN`: clave privada larga para activar el rol de administrador.
 - `COOKIE_SECURE`: dejar `true` en producción HTTPS.
 
 ### Crear el primer administrador
-1. Agregá `ADMIN_EMAIL` en Environment de Render con tu correo.
-2. Si todavía no existe una cuenta con ese correo, registrate en `/registro` usando ese mismo correo.
-3. Si ya existe, la aplicación le asignará el rol administrador al iniciar.
-4. Entrá en `/admin`.
+1. En Render → Environment, agregá `ADMIN_EMAIL` con el correo de tu cuenta y `ADMIN_SETUP_TOKEN` con una clave privada larga.
+2. Registrate en `/registro` con ese correo si todavía no tenés una cuenta.
+3. Iniciá sesión con esa cuenta y abrí `/admin/activar`.
+4. Ingresá el valor privado de `ADMIN_SETUP_TOKEN`. Después entrá en `/admin`.
+
+El rol no se asigna solo por escribir un correo: requiere iniciar sesión con la cuenta correspondiente y conocer el token privado.
 
 No compartas tu contraseña ni los valores de las variables secretas.
 
