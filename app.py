@@ -53,6 +53,7 @@ class Post(db.Model):
     is_hidden = db.Column(db.Boolean, default=False, nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     comments = db.relationship("Comment", backref="post", cascade="all, delete-orphan", lazy=True)
+    reactions = db.relationship("PostReaction", backref="post", cascade="all, delete-orphan", lazy=True)
 
 class Comment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -69,6 +70,32 @@ class QuizAttempt(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
 
+
+class ChallengeEntry(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    challenge_key = db.Column(db.String(80), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    points = db.Column(db.Integer, nullable=False, default=20)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    __table_args__ = (db.UniqueConstraint("challenge_key", "user_id", name="uq_challenge_user"),)
+
+class PostReaction(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(db.Integer, db.ForeignKey("post.id"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    __table_args__ = (db.UniqueConstraint("post_id", "user_id", name="uq_post_reaction_user"),)
+
+class Notification(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    actor_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    message = db.Column(db.String(220), nullable=False)
+    target_url = db.Column(db.String(300), nullable=False, default="/")
+    is_read = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    actor = db.relationship("User", foreign_keys=[actor_id])
+
 @login_manager.user_loader
 def load_user(user_id):
     return db.session.get(User, int(user_id))
@@ -84,7 +111,7 @@ def admin_required(view):
 
 @app.context_processor
 def inject_globals():
-    return {"today_year": date.today().year}
+    return {"today_year": date.today().year, "unread_notifications": Notification.query.filter_by(user_id=current_user.id, is_read=False).count() if current_user.is_authenticated else 0}
 
 @app.route("/")
 def inicio():
@@ -199,6 +226,8 @@ def post_detail(post_id):
             flash("El comentario debe tener entre 1 y 1000 caracteres.", "error")
         else:
             db.session.add(Comment(body=body, author=current_user, post=post))
+            if post.user_id != current_user.id:
+                db.session.add(Notification(user_id=post.user_id, actor_id=current_user.id, message=f"@{current_user.username} comentó tu publicación «{post.title[:70]}».", target_url=url_for("post_detail", post_id=post.id)))
             db.session.commit()
             flash("Comentario publicado.", "success")
             return redirect(url_for("post_detail", post_id=post.id))
@@ -253,9 +282,81 @@ def articulo(slug):
         abort(404)
     return render_template("article.html", article=article)
 
-@app.route("/retos")
+@app.route("/retos", methods=["GET", "POST"])
 def retos():
-    return render_template("challenges.html")
+    week = datetime.utcnow().strftime("%G-W%V")
+    challenges = [
+        {"slug": "ritual", "title": "Tu ritual matero", "description": "Compartí cuál es tu momento favorito para tomar mate y por qué.", "icon": "🧉", "points": 20},
+        {"slug": "aprendizaje", "title": "Un dato nuevo", "description": "Aprendé algo de la enciclopedia y contalo con tus palabras.", "icon": "📚", "points": 20},
+        {"slug": "ronda", "title": "Abrí la ronda", "description": "Iniciá una conversación amable para conocer a otros materos.", "icon": "🤝", "points": 30}
+    ]
+    completed = set()
+    if current_user.is_authenticated:
+        completed = {entry.challenge_key.split("|")[0] for entry in ChallengeEntry.query.filter_by(user_id=current_user.id).all() if entry.challenge_key.endswith("|" + week)}
+    if request.method == "POST":
+        if not current_user.is_authenticated:
+            return redirect(url_for("login"))
+        slug = request.form.get("challenge", "")
+        body = request.form.get("body", "").strip()
+        challenge = next((item for item in challenges if item["slug"] == slug), None)
+        if not challenge or len(body) < 8 or len(body) > 1200:
+            flash("Elegí un reto y escribí una participación de al menos 8 caracteres.", "error")
+        elif slug in completed:
+            flash("Ya participaste de este reto esta semana. ¡Nos vemos en el próximo!", "info")
+        else:
+            entry = ChallengeEntry(challenge_key=slug + "|" + week, user_id=current_user.id, points=challenge["points"])
+            post = Post(title="Reto matero: " + challenge["title"], body=body, author=current_user)
+            db.session.add_all([entry, post])
+            db.session.commit()
+            flash(f"¡Reto completado! Sumaste {challenge['points']} puntos materos.", "success")
+            return redirect(url_for("retos"))
+        return redirect(url_for("retos"))
+    if current_user.is_authenticated:
+        completed = {entry.challenge_key.split("|")[0] for entry in ChallengeEntry.query.filter_by(user_id=current_user.id).all() if entry.challenge_key.endswith("|" + week)}
+    return render_template("challenges.html", challenges=challenges, completed=completed, week=week)
+
+
+@app.route("/ranking")
+def ranking():
+    users = User.query.all()
+    rows = []
+    for user in users:
+        challenge_points = db.session.query(db.func.coalesce(db.func.sum(ChallengeEntry.points), 0)).filter_by(user_id=user.id).scalar()
+        quiz_best = db.session.query(db.func.coalesce(db.func.max(QuizAttempt.score), 0)).filter_by(user_id=user.id).scalar()
+        quiz_total = db.session.query(db.func.coalesce(db.func.max(QuizAttempt.total), 7)).filter_by(user_id=user.id).scalar()
+        points = int(challenge_points or 0) + int(quiz_best or 0) * 5
+        if points or user.posts:
+            level = "Leyenda matera" if points >= 300 else "Experto cebador" if points >= 150 else "Matero frecuente" if points >= 50 else "Recién llegado"
+            rows.append({"user": user, "points": points, "level": level, "best": int(quiz_best or 0), "quiz_total": int(quiz_total or 7)})
+    rows.sort(key=lambda item: (item["points"], item["user"].username.lower()), reverse=True)
+    return render_template("ranking.html", ranking=rows[:50])
+
+@app.route("/notificaciones")
+@login_required
+def notificaciones():
+    items = Notification.query.filter_by(user_id=current_user.id).order_by(Notification.created_at.desc()).limit(50).all()
+    for item in items:
+        item.is_read = True
+    db.session.commit()
+    return render_template("notifications.html", notifications=items)
+
+@app.route("/reaccionar/<int:post_id>", methods=["POST"])
+@login_required
+def reaccionar(post_id):
+    post = db.get_or_404(Post, post_id)
+    if post.is_hidden and current_user.role != "admin":
+        abort(404)
+    reaction = PostReaction.query.filter_by(post_id=post.id, user_id=current_user.id).first()
+    if reaction:
+        db.session.delete(reaction)
+        flash("Quitaste tu matecito de apoyo.", "info")
+    else:
+        db.session.add(PostReaction(post_id=post.id, user_id=current_user.id))
+        if post.user_id != current_user.id:
+            db.session.add(Notification(user_id=post.user_id, actor_id=current_user.id, message=f"@{current_user.username} dejó un 🧉 en tu publicación.", target_url=url_for("post_detail", post_id=post.id)))
+        flash("¡Dejaste un matecito de apoyo!", "success")
+    db.session.commit()
+    return redirect(request.referrer if request.referrer and request.referrer.startswith("/") else url_for("comunidad"))
 
 @app.route("/admin")
 @admin_required
