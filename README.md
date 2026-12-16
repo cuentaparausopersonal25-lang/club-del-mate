@@ -72,4 +72,4 @@ No compartas tu contraseña ni los valores de las variables secretas.
 SQLite sirve para desarrollo local. En Render, configurá PostgreSQL y guardá su URL en `DATABASE_URL`. Sin una base de datos persistente, los datos pueden perderse al reiniciar o redeplegar el servicio.
 
 ## Alcance actual y próximas fases
-Esta versión incorpora la base funcional de comunidad y administración. Los rankings competitivos, insignias automáticas, subida de imágenes, mensajería privada, denuncias y editor completo de artículos todavía no están implementados; deben agregarse y probarse en etapas posteriores.
+Esta versión incorpora la base funcional de comunidad y administración. Las insignias automáticas, subida de imágenes, mensajería privada, denuncias, recuperación de contraseña por correo y editor completo de artículos todavía no están implementados; deben agregarse y probarse en etapas posteriores. El ranking actual puntúa únicamente retos completados en el servidor; el resultado de trivia se muestra como dato personal y no suma puntos competitivos.
