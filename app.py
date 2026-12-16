@@ -324,7 +324,7 @@ def ranking():
         challenge_points = db.session.query(db.func.coalesce(db.func.sum(ChallengeEntry.points), 0)).filter_by(user_id=user.id).scalar()
         quiz_best = db.session.query(db.func.coalesce(db.func.max(QuizAttempt.score), 0)).filter_by(user_id=user.id).scalar()
         quiz_total = db.session.query(db.func.coalesce(db.func.max(QuizAttempt.total), 7)).filter_by(user_id=user.id).scalar()
-        points = int(challenge_points or 0) + int(quiz_best or 0) * 5
+        points = int(challenge_points or 0)
         if points or user.posts:
             level = "Leyenda matera" if points >= 300 else "Experto cebador" if points >= 150 else "Matero frecuente" if points >= 50 else "Recién llegado"
             rows.append({"user": user, "points": points, "level": level, "best": int(quiz_best or 0), "quiz_total": int(quiz_total or 7)})
@@ -356,7 +356,7 @@ def reaccionar(post_id):
             db.session.add(Notification(user_id=post.user_id, actor_id=current_user.id, message=f"@{current_user.username} dejó un 🧉 en tu publicación.", target_url=url_for("post_detail", post_id=post.id)))
         flash("¡Dejaste un matecito de apoyo!", "success")
     db.session.commit()
-    return redirect(request.referrer if request.referrer and request.referrer.startswith("/") else url_for("comunidad"))
+    return redirect(request.referrer if request.referrer and request.referrer.startswith("/") and not request.referrer.startswith("//") else url_for("comunidad"))
 
 @app.route("/admin")
 @admin_required
